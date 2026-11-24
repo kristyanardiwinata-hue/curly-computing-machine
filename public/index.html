@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>CNCDeck Control</title>
+  <meta name="description" content="Touch-friendly GRBL CNC controller for iPad and web browsers.">
+  <meta name="theme-color" content="#11161c">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="CNCDeck">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body data-connected="false" data-state="Disconnected" data-job="none">
+  <header class="topbar">
+    <div class="brand">
+      <img src="icons/icon.svg" alt="" width="28" height="28">
+      <span>CNCDeck</span>
+    </div>
+    <button id="btnConnect" class="btn primary">Connect</button>
+    <span id="connLabel" class="conn-label">Not connected</span>
+    <span id="statePill" class="pill" data-state="Disconnected">Disconnected</span>
+    <div class="spacer"></div>
+    <div class="top-actions">
+      <button id="btnHome" class="btn" data-needs="connected" title="Run homing cycle ($H)">⌂ Home</button>
+      <button id="btnUnlock" class="btn" data-needs="connected" title="Clear alarm ($X)">🔓 Unlock</button>
+      <button id="btnReset" class="btn danger" data-needs="connected" title="Soft reset (Ctrl-X)">⟲ Reset</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- LEFT: position + jogging -->
+    <section class="col col-left">
+      <div class="card dro">
+        <div class="card-head">
+          <h2>Position</h2>
+          <span class="muted small" id="wcsLabel">Work (G54) · mm</span>
+        </div>
+        <div class="dro-rows">
+          <div class="dro-row" data-axis="x">
+            <span class="axis x">X</span>
+            <button class="dro-value" data-set="x" title="Tap to set work position"><span class="w">0.000</span><span class="m">0.000</span></button>
+            <button class="btn sm" data-zero="x" data-needs="idle">Zero</button>
+            <button class="btn sm ghost" data-goto="x" data-needs="idle" title="Move to work zero">→0</button>
+          </div>
+          <div class="dro-row" data-axis="y">
+            <span class="axis y">Y</span>
+            <button class="dro-value" data-set="y" title="Tap to set work position"><span class="w">0.000</span><span class="m">0.000</span></button>
+            <button class="btn sm" data-zero="y" data-needs="idle">Zero</button>
+            <button class="btn sm ghost" data-goto="y" data-needs="idle" title="Move to work zero">→0</button>
+          </div>
+          <div class="dro-row" data-axis="z">
+            <span class="axis z">Z</span>
+            <button class="dro-value" data-set="z" title="Tap to set work position"><span class="w">0.000</span><span class="m">0.000</span></button>
+            <button class="btn sm" data-zero="z" data-needs="idle">Zero</button>
+            <button class="btn sm ghost" data-goto="z" data-needs="idle" title="Move to work zero">→0</button>
+          </div>
+        </div>
+        <div class="row gap">
+          <button id="btnZeroAll" class="btn grow" data-needs="idle">Zero XYZ</button>
+          <button id="btnZeroXY" class="btn grow" data-needs="idle">Zero XY</button>
+          <button id="btnGotoXY" class="btn grow" data-needs="idle">Go XY0</button>
+        </div>
+        <div class="feedline muted small">
+          <span>Feed <b id="feedNow">0</b> mm/min</span>
+          <span>Spindle <b id="spindleNow">0</b> rpm</span>
+          <span id="pinsNow" class="pins"></span>
+        </div>
+      </div>
+
+      <div class="card jog">
+        <div class="card-head">
+          <h2>Jog</h2>
+          <div class="seg" id="jogMode">
+            <button data-mode="step" class="on">Step</button>
+            <button data-mode="cont">Hold</button>
+          </div>
+        </div>
+        <div class="jog-grid">
+          <div class="pad">
+            <button class="jbtn diag" data-jog="-x,+y">↖</button>
+            <button class="jbtn" data-jog="+y">Y+</button>
+            <button class="jbtn diag" data-jog="+x,+y">↗</button>
+            <button class="jbtn" data-jog="-x">X−</button>
+            <button class="jbtn stop" id="btnJogStop" title="Stop jog">■</button>
+            <button class="jbtn" data-jog="+x">X+</button>
+            <button class="jbtn diag" data-jog="-x,-y">↙</button>
+            <button class="jbtn" data-jog="-y">Y−</button>
+            <button class="jbtn diag" data-jog="+x,-y">↘</button>
+          </div>
+          <div class="zcol">
+            <button class="jbtn z" data-jog="+z">Z+</button>
+            <button class="jbtn z" data-jog="-z">Z−</button>
+          </div>
+        </div>
+        <div class="label-row"><span class="muted small">Step (mm)</span></div>
+        <div class="seg wide" id="jogStep">
+          <button data-step="0.01">0.01</button>
+          <button data-step="0.1">0.1</button>
+          <button data-step="1" class="on">1</button>
+          <button data-step="10">10</button>
+          <button data-step="100">100</button>
+        </div>
+        <div class="label-row">
+          <span class="muted small">Feed XY <b id="jogFeedVal">2000</b> · Z <b id="jogZFeedVal">500</b> mm/min</span>
+        </div>
+        <input type="range" id="jogFeed" min="50" max="5000" step="50" value="2000" aria-label="Jog feed rate">
+      </div>
+    </section>
+
+    <!-- CENTER: viewer + job -->
+    <section class="col col-center">
+      <div class="viewer-wrap" id="viewerWrap">
+        <canvas id="viewer"></canvas>
+        <div class="viewer-tools">
+          <button data-view="top">Top</button>
+          <button data-view="front">Front</button>
+          <button data-view="right">Side</button>
+          <button data-view="iso">3D</button>
+          <button data-view="fit">Fit</button>
+          <button id="btnDemo">Load demo</button>
+        </div>
+        <div class="viewer-info" id="fileInfo">Drop a G-code file here or tap <b>Open</b></div>
+        <div class="alarm-banner hidden" id="alarmBanner">
+          <div>
+            <strong id="alarmTitle">ALARM</strong>
+            <div id="alarmText" class="small"></div>
+          </div>
+          <div class="row gap">
+            <button class="btn" id="alarmHome">Home</button>
+            <button class="btn" id="alarmUnlock">Unlock</button>
+          </div>
+        </div>
+      </div>
+      <div class="jobbar card">
+        <label class="btn" id="btnOpen">📂 Open
+          <input type="file" id="fileInput" accept=".nc,.gcode,.gc,.ngc,.tap,.cnc,.txt,.ncc,.gco" hidden>
+        </label>
+        <button id="btnRun" class="btn go" data-needs="job-ready">▶ Run</button>
+        <button id="btnPause" class="btn warn" data-needs="connected">❚❚ Hold</button>
+        <button id="btnStop" class="btn danger" data-needs="connected">■ Stop</button>
+        <div class="progress">
+          <div class="bar"><div id="progressFill"></div></div>
+          <div class="progress-text small">
+            <span id="progressPct">0%</span>
+            <span id="progressLines">0 / 0 lines</span>
+            <span id="progressTime">--:--</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT: tabs -->
+    <section class="col col-right card tabs">
+      <nav class="tab-bar" role="tablist">
+        <button role="tab" data-tab="console" class="on">Console</button>
+        <button role="tab" data-tab="controls">Spindle</button>
+        <button role="tab" data-tab="macros">Macros</button>
+        <button role="tab" data-tab="probe">Probe</button>
+        <button role="tab" data-tab="settings">Settings</button>
+      </nav>
+
+      <div class="tab-panel on" data-panel="console">
+        <div class="console-tools">
+          <label class="check"><input type="checkbox" id="consoleVerbose"> Show all</label>
+          <button class="btn sm ghost" id="btnClearConsole">Clear</button>
+        </div>
+        <div class="console" id="console" aria-live="polite"></div>
+        <form class="console-input" id="consoleForm" autocomplete="off">
+          <input type="text" id="consoleCmd" placeholder="G-code or $ command…" autocapitalize="characters" spellcheck="false">
+          <button class="btn primary" data-needs="connected">Send</button>
+        </form>
+        <div class="quick-cmds">
+          <button class="btn sm" data-cmd="$$">$$</button>
+          <button class="btn sm" data-cmd="$#">$#</button>
+          <button class="btn sm" data-cmd="$G">$G</button>
+          <button class="btn sm" data-cmd="$I">$I</button>
+          <button class="btn sm" data-cmd="$C">$C check</button>
+        </div>
+      </div>
+
+      <div class="tab-panel" data-panel="controls">
+        <h3>Spindle</h3>
+        <div class="row gap">
+          <input type="number" id="spindleRpm" value="12000" min="0" step="100" class="grow" aria-label="Spindle RPM">
+          <span class="muted">RPM</span>
+        </div>
+        <div class="row gap">
+          <button class="btn grow go" id="spCW" data-needs="idle">CW (M3)</button>
+          <button class="btn grow" id="spCCW" data-needs="idle">CCW (M4)</button>
+          <button class="btn grow danger" id="spOff" data-needs="connected">Off (M5)</button>
+        </div>
+        <h3>Coolant</h3>
+        <div class="row gap">
+          <button class="btn grow" id="clFlood" data-needs="connected">Flood (M8)</button>
+          <button class="btn grow" id="clMist" data-needs="connected">Mist (M7)</button>
+          <button class="btn grow" id="clOff" data-needs="connected">Off (M9)</button>
+        </div>
+        <h3>Overrides</h3>
+        <div class="ovr">
+          <span>Feed</span><b id="ovFeed">100%</b>
+          <div class="row gap">
+            <button class="btn sm" data-rt="FEED_MINUS10">−10</button>
+            <button class="btn sm" data-rt="FEED_MINUS1">−1</button>
+            <button class="btn sm" data-rt="FEED_100">100</button>
+            <button class="btn sm" data-rt="FEED_PLUS1">+1</button>
+            <button class="btn sm" data-rt="FEED_PLUS10">+10</button>
+          </div>
+        </div>
+        <div class="ovr">
+          <span>Rapid</span><b id="ovRapid">100%</b>
+          <div class="row gap">
+            <button class="btn sm" data-rt="RAPID_25">25%</button>
+            <button class="btn sm" data-rt="RAPID_50">50%</button>
+            <button class="btn sm" data-rt="RAPID_100">100%</button>
+          </div>
+        </div>
+        <div class="ovr">
+          <span>Spindle</span><b id="ovSpindle">100%</b>
+          <div class="row gap">
+            <button class="btn sm" data-rt="SPINDLE_MINUS10">−10</button>
+            <button class="btn sm" data-rt="SPINDLE_MINUS1">−1</button>
+            <button class="btn sm" data-rt="SPINDLE_100">100</button>
+            <button class="btn sm" data-rt="SPINDLE_PLUS1">+1</button>
+            <button class="btn sm" data-rt="SPINDLE_PLUS10">+10</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="tab-panel" data-panel="macros">
+        <div class="macro-grid" id="macroGrid"></div>
+        <div class="row gap">
+          <button class="btn grow" id="btnAddMacro">＋ New macro</button>
+          <button class="btn ghost" id="btnEditMacros">Edit</button>
+        </div>
+        <div class="row gap">
+          <button class="btn sm ghost" id="btnExportMacros">Export</button>
+          <label class="btn sm ghost">Import<input type="file" id="importMacros" accept=".json" hidden></label>
+        </div>
+      </div>
+
+      <div class="tab-panel" data-panel="probe">
+        <h3>Z touch plate</h3>
+        <p class="muted small">Place the plate under the bit and attach the clip. The probe moves down until contact, sets Z zero (plus plate thickness) and retracts.</p>
+        <div class="form-grid">
+          <label>Plate thickness <input type="number" id="prThick" value="15" step="0.01"> mm</label>
+          <label>Probe distance <input type="number" id="prDist" value="25" step="1"> mm</label>
+          <label>Probe feed <input type="number" id="prFeed" value="100" step="10"> mm/min</label>
+          <label>Retract <input type="number" id="prRetract" value="5" step="0.5"> mm</label>
+        </div>
+        <div class="probe-led"><span class="led" id="probeLed"></span> Probe input <span class="muted small">(touch the plate to the bit to test)</span></div>
+        <button class="btn primary wide" id="btnProbeZ" data-needs="idle">⤓ Probe Z</button>
+        <div class="small muted" id="probeResult"></div>
+      </div>
+
+      <div class="tab-panel" data-panel="settings">
+        <h3>Controller ($$)</h3>
+        <div class="row gap">
+          <button class="btn" id="btnReadSettings" data-needs="connected">Read settings</button>
+          <span class="muted small" id="firmwareLabel"></span>
+        </div>
+        <div class="settings-table" id="settingsTable"><p class="muted small">Connect and read settings to edit GRBL parameters.</p></div>
+        <h3>App</h3>
+        <div class="form-grid">
+          <label>Safe Z for moves <input type="number" id="setSafeZ" value="5" step="0.5"> mm</label>
+          <label>Z jog feed <input type="number" id="setZFeed" value="500" step="50"> mm/min</label>
+          <label>Theme
+            <select id="setTheme"><option value="auto">Auto</option><option value="dark">Dark</option><option value="light">Light</option></select>
+          </label>
+          <label class="check"><input type="checkbox" id="setConfirmRun" checked> Confirm before running a job</label>
+          <label class="check"><input type="checkbox" id="setKeys" checked> Keyboard jogging (arrows, PgUp/PgDn)</label>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Connect dialog -->
+  <dialog id="connectDialog" class="dialog">
+    <form method="dialog" id="connectForm">
+      <h2>Connect to machine</h2>
+      <div class="seg wide" id="connType">
+        <button type="button" data-type="bridge" class="on">Bridge</button>
+        <button type="button" data-type="serial">USB</button>
+        <button type="button" data-type="socket">Network</button>
+        <button type="button" data-type="sim">Simulator</button>
+      </div>
+      <div class="conn-pane" data-pane="bridge">
+        <p class="muted small">For iPad and any browser. Run the CNCDeck bridge (<code>npm start</code>) on a computer or Raspberry Pi wired to the controller by USB.</p>
+        <label>Bridge address <input type="text" id="bridgeUrl" spellcheck="false" autocapitalize="off"></label>
+        <div class="row gap">
+          <label class="grow">Port
+            <select id="bridgePort"><option value="">— tap Refresh —</option></select>
+          </label>
+          <button type="button" class="btn" id="btnRefreshPorts">Refresh</button>
+        </div>
+      </div>
+      <div class="conn-pane hidden" data-pane="serial">
+        <p class="muted small" id="serialSupport">Direct USB from Chrome or Edge on a computer (Web Serial). Not available on iPad.</p>
+      </div>
+      <div class="conn-pane hidden" data-pane="socket">
+        <p class="muted small">Connect straight to a Wi-Fi controller that offers a WebSocket serial stream (for example FluidNC: <code>ws://fluidnc.local:81</code>).</p>
+        <label>WebSocket URL <input type="text" id="socketUrl" value="ws://fluidnc.local:81" spellcheck="false" autocapitalize="off"></label>
+      </div>
+      <div class="conn-pane hidden" data-pane="sim">
+        <p class="muted small">A built-in GRBL 1.1 simulator. Everything works, nothing moves. Great for learning the app and previewing jobs.</p>
+      </div>
+      <label class="baud-row">Baud rate
+        <select id="baudRate">
+          <option>115200</option><option>250000</option><option>230400</option><option>57600</option><option>38400</option><option>19200</option><option>9600</option>
+        </select>
+      </label>
+      <div class="dialog-err" id="connectErr"></div>
+      <div class="row gap end">
+        <button type="button" class="btn ghost" id="btnConnCancel">Cancel</button>
+        <button type="button" class="btn primary" id="btnConnGo">Connect</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Macro editor -->
+  <dialog id="macroDialog" class="dialog">
+    <form method="dialog" id="macroForm">
+      <h2 id="macroDialogTitle">Macro</h2>
+      <label>Name <input type="text" id="macroName" required maxlength="40"></label>
+      <label>G-code <textarea id="macroCode" rows="7" spellcheck="false" autocapitalize="characters"></textarea></label>
+      <label>Colour
+        <select id="macroColor">
+          <option value="">Default</option><option value="blue">Blue</option><option value="green">Green</option>
+          <option value="amber">Amber</option><option value="red">Red</option><option value="purple">Purple</option>
+        </select>
+      </label>
+      <div class="row gap end">
+        <button type="button" class="btn danger ghost" id="macroDelete">Delete</button>
+        <div class="spacer"></div>
+        <button type="button" class="btn ghost" id="macroCancel">Cancel</button>
+        <button type="submit" class="btn primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Generic confirm / prompt -->
+  <dialog id="askDialog" class="dialog small-dialog">
+    <form method="dialog">
+      <h2 id="askTitle"></h2>
+      <p id="askText" class="muted"></p>
+      <input type="text" id="askInput" class="hidden" inputmode="decimal">
+      <div class="row gap end">
+        <button value="cancel" class="btn ghost">Cancel</button>
+        <button value="ok" class="btn primary" id="askOk">OK</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toasts" id="toasts"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
